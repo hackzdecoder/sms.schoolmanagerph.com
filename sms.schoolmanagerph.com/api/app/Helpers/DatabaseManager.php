@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class DatabaseManager
 {
@@ -353,20 +354,27 @@ class DatabaseManager
     /**
      * Disconnect from database.
      */
-    public static function disconnect(?string $databaseName = null): void
+    
+    public static function disconnect(string $connectionName): void
     {
-        if (!$databaseName) {
-            $databaseName = self::detectDatabaseName();
+        try {
+            DB::disconnect($connectionName);
+            DB::purge($connectionName);
+
+            // Remove the dynamically registered connection configuration.
+            Config::set("database.connections.{$connectionName}", null);
+
+            Log::info("Database connection disconnected successfully.", [
+                'connection' => $connectionName,
+            ]);
+
+        } catch (\Throwable $e) {
+            Log::error("Failed to disconnect database connection: " . $e->getMessage(), [
+                'connection' => $connectionName,
+            ]);
         }
-
-        DB::purge($databaseName);
-
-        Config::forget(
-            "database.connections.{$databaseName}"
-        );
-
-        self::removeFromCache($databaseName);
     }
+
 
     /**
      * Clear all cached connection metadata.
