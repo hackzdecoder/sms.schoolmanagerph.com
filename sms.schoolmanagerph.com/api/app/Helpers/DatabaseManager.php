@@ -2,337 +2,278 @@
 
 namespace App\Helpers;
 
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+use Throwable;
 
 class DatabaseManager
 {
-  const ENV_DEVELOPMENT = 'dev';
-  const ENV_STAGING = 'staging';
-  const ENV_PRODUCTION = 'production';
-  const CONNECTION_CACHE_KEY = 'database_connections';
-  const CONNECTION_CACHE_TTL = 3600;
+    const ENV_DEVELOPMENT = 'dev';
+    const ENV_STAGING = 'staging';
+    const ENV_PRODUCTION = 'production';
 
-  /**
-   * Connect to a database dynamically based on user/school
-   */
-  public static function connect(string $databaseName = null)
-  {
-    // If no database name provided, auto-detect based on user
-    if (!$databaseName) {
-      $databaseName = self::detectDatabaseName();
+    /**
+     * Connect dynamically to a school's database.
+     */
+    public static function connect(?string $databaseName = null)
+    {
+        $databaseName = $databaseName ?: self::detectDatabaseName();
+
+        // Validate database name before using it.
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $databaseName)) {
+            throw new RuntimeException('Invalid database name.');
+        }
+
+        $connectionKey = "database.connections.{$databaseName}";
+
+        // Reuse an existing valid connection.
+        if (Config::has($connectionKey)) {
+            try {
+                $connection = DB::connection($databaseName);
+                $connection->getPdo();
+
+                return $connection;
+            } catch (Throwable $e) {
+                DB::purge($databaseName);
+            }
+        }
+
+        // Get credentials and create a fresh connection.
+        $credentials = self::getCredentials($databaseName);
+
+        DB::purge($databaseName);
+
+        Config::set($connectionKey, $credentials);
+
+        try {
+            $connection = DB::connection($databaseName);
+            $connection->getPdo();
+
+            return $connection;
+        } catch (Throwable $e) {
+            DB::purge($databaseName);
+
+            throw new RuntimeException(
+                "Could not connect to database '{$databaseName}'. Error: "
+                . $e->getMessage(),
+                0,
+                $e
+            );
+        }
     }
 
-    // Check if connection already exists and is valid
-    if (self::isValidConnection($databaseName)) {
-      return DB::connection($databaseName);
+    /**
+     * Detect database name using authenticated user.
+     */
+    private static function detectDatabaseName(): string
+    {
+        $schoolCode = self::detectSchoolCode();
+
+        if (!$schoolCode) {
+            throw new RuntimeException(
+                'Could not detect school code for database connection.'
+            );
+        }
+
+        return self::generateDatabaseName($schoolCode);
     }
 
-    // Get credentials and create connection
-    $credentials = self::getCredentials($databaseName);
-    self::createConnection($databaseName, $credentials);
+    /**
+     * Detect school code from authenticated user.
+     */
+    private static function detectSchoolCode(): ?string
+    {
+        $user = Auth::user();
 
-    // Test connection and cache if successful
-    return self::testAndCacheConnection($databaseName);
-  }
+        if (!$user) {
+            return null;
+        }
 
-  /**
-   * Automatically detect database name based on authenticated user
-   */
-  private static function detectDatabaseName(): string
-  {
-    // Try to get school code from authenticated user
-    $schoolCode = self::detectSchoolCode();
+        // Priority 1: Authenticated user's school_code.
+        if (!empty($user->school_code)) {
+            return self::normalizeSchoolCode($user->school_code);
+        }
 
-    if (!$schoolCode) {
-      throw new \Exception('Could not detect school code for database connection.');
+        // Priority 2: Retrieve school_code from users_main.
+        try {
+            $userRecord = DB::connection('users_main')
+                ->table('users')
+                ->where('id', $user->id)
+                ->value('school_code');
+
+            if (!empty($userRecord)) {
+                return self::normalizeSchoolCode($userRecord);
+            }
+        } catch (Throwable $e) {
+            throw new RuntimeException(
+                'Could not retrieve school code from users_main. Error: '
+                . $e->getMessage(),
+                0,
+                $e
+            );
+        }
+
+        return null;
     }
 
-    // Generate database name
-    return self::generateDatabaseName($schoolCode);
-  }
+    /**
+     * Normalize and validate school code.
+     */
+    private static function normalizeSchoolCode(string $schoolCode): string
+    {
+        $schoolCode = strtoupper(trim($schoolCode));
 
-  /**
-   * Detect school code from authenticated user
-   */
-  private static function detectSchoolCode(): ?string
-  {
-    $user = Auth::user();
+        if (!preg_match('/^[A-Z0-9_]+$/', $schoolCode)) {
+            throw new RuntimeException('Invalid school code.');
+        }
 
-    if (!$user) {
-      return null;
+        return $schoolCode;
     }
 
-    // Priority 1: Direct school_code attribute
-    if (isset($user->school_code) && $user->school_code) {
-      return strtoupper($user->school_code);
+    /**
+     * Generate school database name.
+     */
+    public static function generateDatabaseName(string $schoolCode): string
+    {
+        $schoolCode = strtolower(
+            self::normalizeSchoolCode($schoolCode)
+        );
+
+        if (app()->environment(self::ENV_DEVELOPMENT)) {
+            return 'sm_' . $schoolCode . '_dev';
+        }
+
+        if (app()->environment(self::ENV_STAGING)) {
+            $normalized = preg_replace('/_sd$/', '', $schoolCode);
+
+            return 'u141085058_' . $normalized . '_sd';
+        }
+
+        if (app()->environment(self::ENV_PRODUCTION)) {
+            return 'u141085058_' . $schoolCode;
+        }
+
+        throw new RuntimeException(
+            'Unsupported application environment: ' . app()->environment()
+        );
     }
 
-    // Priority 2: From user_id pattern
-    if (isset($user->user_id) && $user->user_id) {
-      if (preg_match('/^([A-Z]{2,5})/', $user->user_id, $matches)) {
-        return $matches[1];
-      }
+    /**
+     * Get credentials for a dynamic school database.
+     */
+    private static function getCredentials(string $databaseName): array
+    {
+        $environment = app()->environment();
+
+        // Use existing database.php configuration.
+        $mainConnection = config('database.connections.users_main');
+
+        if (!$mainConnection) {
+            throw new RuntimeException(
+                'The users_main database connection is not configured.'
+            );
+        }
+
+        $schoolCode = self::extractSchoolCodeFromDatabaseName(
+            $databaseName
+        );
+
+        // Development.
+        if ($environment === self::ENV_DEVELOPMENT) {
+            $username = $mainConnection['username'];
+            $password = $mainConnection['password'];
+        }
+
+        // Staging.
+        elseif ($environment === self::ENV_STAGING) {
+            $username = 'u141085058_sm_' . $schoolCode . '_sd';
+            $password = $mainConnection['password'];
+        }
+
+        // Production.
+        elseif ($environment === self::ENV_PRODUCTION) {
+            throw new RuntimeException(
+                'Production school database credentials must be configured '
+                . 'separately before enabling dynamic production connections.'
+            );
+        }
+
+        else {
+            throw new RuntimeException(
+                'Unsupported application environment: ' . $environment
+            );
+        }
+
+        if (empty($password)) {
+            throw new RuntimeException(
+                'School database password is not configured.'
+            );
+        }
+
+        return [
+            'driver' => 'mysql',
+            'host' => $mainConnection['host'],
+            'port' => $mainConnection['port'],
+            'database' => $databaseName,
+            'username' => $username,
+            'password' => $password,
+            'charset' => $mainConnection['charset'] ?? 'utf8mb4',
+            'collation' => $mainConnection['collation'] ?? 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'engine' => null,
+            'options' => $mainConnection['options'] ?? [],
+        ];
     }
 
-    // Priority 3: From username
-    if (isset($user->username) && $user->username) {
-      if (preg_match('/^([A-Z]{2,5})/', $user->username, $matches)) {
-        return $matches[1];
-      }
+    /**
+     * Extract school code from database name.
+     */
+    private static function extractSchoolCodeFromDatabaseName(
+        string $databaseName
+    ): string {
+        if (str_starts_with($databaseName, 'u141085058_')) {
+            $schoolCode = substr($databaseName, strlen('u141085058_'));
+        } elseif (str_starts_with($databaseName, 'sm_')) {
+            $schoolCode = substr($databaseName, strlen('sm_'));
+        } else {
+            throw new RuntimeException(
+                'Unrecognized school database naming convention.'
+            );
+        }
+
+        $schoolCode = preg_replace('/_(dev|sd)$/', '', $schoolCode);
+
+        return $schoolCode;
     }
 
-    // Priority 4: From email
-    if (isset($user->email) && $user->email) {
-      if (preg_match('/\.([A-Z]{2,5})@/', $user->email, $matches)) {
-        return $matches[1];
-      }
+    /**
+     * Disconnect a school database.
+     */
+    public static function disconnect(?string $databaseName = null): void
+    {
+        $databaseName = $databaseName ?: self::detectDatabaseName();
+
+        DB::purge($databaseName);
+
+        Config::forget("database.connections.{$databaseName}");
     }
 
-    // Priority 5: Query users_main database
-    try {
-      $userRecord = DB::connection('users_main')
-        ->table('users')
-        ->where('id', $user->id)
-        ->select('school_code')
-        ->first();
-
-      if ($userRecord && $userRecord->school_code) {
-        return strtoupper($userRecord->school_code);
-      }
-    } catch (\Exception $e) {
-      // Silently fail
+    /**
+     * Get current school database name.
+     */
+    public static function getCurrentDatabaseName(): string
+    {
+        return self::detectDatabaseName();
     }
 
-    return null;
-  }
-
-  /**
-   * Generate school database name from school code - ABSOLUTE FIXED
-   */
-  public static function generateDatabaseName(string $schoolCode): string
-  {
-    $isDevelopment = app()->environment(self::ENV_DEVELOPMENT);
-    $isStaging = app()->environment(self::ENV_STAGING);
-    $schoolCode = strtolower(trim($schoolCode));
-
-    if ($isDevelopment) {
-      return 'sm_' . $schoolCode . '_dev';
+    /**
+     * Get current school code.
+     */
+    public static function getCurrentSchoolCode(): ?string
+    {
+        return self::detectSchoolCode();
     }
-
-    if ($isStaging) {
-      // STAGING: Database is u141085058_{school_code}_sd (avoid double _sd if school_code already ends with _sd)
-      $normalized = preg_replace('/_sd$/', '', $schoolCode);
-      return 'u141085058_' . $normalized . '_sd';
-    }
-
-    // PRODUCTION: Database is u141085058_{school_code} (NO "sm_" in database name)
-    // Example: For VISION -> u141085058_vision, ATHENEUM -> u141085058_atheneum
-    return 'u141085058_' . $schoolCode;
-  }
-
-  /**
-   * Test if connection is valid
-   */
-  private static function isValidConnection(string $databaseName): bool
-  {
-    if (!Config::has("database.connections.{$databaseName}")) {
-      return false;
-    }
-
-    try {
-      $connection = DB::connection($databaseName);
-      $connection->getPdo();
-      $connection->select('SELECT 1');
-      return true;
-    } catch (\Exception $e) {
-      return false;
-    }
-  }
-
-  /**
-   * Get credentials for database connection - ABSOLUTE FIXED
-   */
-  private static function getCredentials(string $databaseName): array
-  {
-    $isDevelopment = app()->environment(self::ENV_DEVELOPMENT);
-    $isStaging = app()->environment(self::ENV_STAGING);
-    $schoolCode = self::extractSchoolCodeFromDatabaseName($databaseName);
-
-    if ($isDevelopment) {
-      return [
-        'driver' => 'mysql',
-        'host' => env('DB_HOST', '127.0.0.1'),
-        'port' => env('DB_PORT', '3306'),
-        'database' => $databaseName,
-        'username' => env('DB_USERS_DEV_USERNAME', env('DB_USERS_MAIN_USERNAME', 'root')),
-        'password' => env('DB_USERS_DEV_PASSWORD', env('DB_PASSWORD_DEVELOPMENT', '')),
-        'charset' => 'utf8mb4',
-        'collation' => 'utf8mb4_unicode_ci',
-        'prefix' => '',
-        'strict' => true,
-        'engine' => null,
-        'options' => [
-          \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
-        ],
-      ];
-    }
-
-    if ($isStaging) {
-      // STAGING: Database is u141085058_{school_code}_sd, Username is u141085058_sm_{school_code}_sd
-      $username = 'u141085058_sm_' . $schoolCode . '_sd';
-
-      return [
-        'driver' => 'mysql',
-        'host' => env('DB_HOST', '127.0.0.1'),
-        'port' => env('DB_PORT', '3306'),
-        'database' => $databaseName,
-        'username' => $username,
-        'password' => env('DB_SCHOOL_STG_PASSWORD', 'M@trix103!'),
-        'charset' => 'utf8mb4',
-        'collation' => 'utf8mb4_unicode_ci',
-        'prefix' => '',
-        'strict' => true,
-        'engine' => null,
-        'options' => [
-          \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
-        ],
-      ];
-    }
-
-    // PRODUCTION: Username is u141085058_sm_{school_code} ("sm_" in username only)
-    // Example: For JRU -> username: u141085058_sm_jru
-    $username = 'u141085058_sm_' . $schoolCode;
-
-    return [
-      'driver' => 'mysql',
-      'host' => env('DB_HOST', '127.0.0.1'),
-      'port' => env('DB_PORT', '3306'),
-      'database' => $databaseName, // This is u141085058_jru
-      'username' => $username,     // This is u141085058_sm_jru
-      'password' => env('DB_SCHOOL_PASSWORD', 'M@trix103!'),
-      'charset' => 'utf8mb4',
-      'collation' => 'utf8mb4_unicode_ci',
-      'prefix' => '',
-      'strict' => true,
-      'engine' => null,
-      'options' => [
-        \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
-      ],
-    ];
-  }
-
-  /**
-   * Extract school code from database name - ABSOLUTE FIXED
-   */
-  private static function extractSchoolCodeFromDatabaseName(string $databaseName): string
-  {
-    // Remove u141085058_ prefix
-    $schoolCode = preg_replace('/^u141085058_/', '', $databaseName);
-
-    // Remove sm_ prefix if exists (for development)
-    $schoolCode = preg_replace('/^sm_/', '', $schoolCode);
-
-    // Remove _dev or _sd suffix if exists
-    $schoolCode = preg_replace('/_(dev|sd)$/', '', $schoolCode);
-
-    return $schoolCode ?: $databaseName;
-  }
-
-  /**
-   * Create database connection configuration
-   */
-  private static function createConnection(string $databaseName, array $config): void
-  {
-    Config::set("database.connections.{$databaseName}", $config);
-  }
-
-  /**
-   * Test and cache connection
-   */
-  private static function testAndCacheConnection(string $databaseName)
-  {
-    try {
-      $connection = DB::connection($databaseName);
-      $connection->getPdo();
-
-      self::addToCache($databaseName);
-      return $connection;
-
-    } catch (\Exception $e) {
-      throw new \Exception(
-        "Could not connect to database '{$databaseName}'. " .
-        "Error: " . $e->getMessage()
-      );
-    }
-  }
-
-  /**
-   * Add connection to cache
-   */
-  private static function addToCache(string $databaseName): void
-  {
-    $connections = Cache::get(self::CONNECTION_CACHE_KEY, []);
-    $connections[$databaseName] = [
-      'connected_at' => now()->toDateTimeString(),
-    ];
-    Cache::put(self::CONNECTION_CACHE_KEY, $connections, self::CONNECTION_CACHE_TTL);
-  }
-
-  /**
-   * Remove connection from cache
-   */
-  private static function removeFromCache(string $databaseName): void
-  {
-    $connections = Cache::get(self::CONNECTION_CACHE_KEY, []);
-    unset($connections[$databaseName]);
-    Cache::put(self::CONNECTION_CACHE_KEY, $connections, self::CONNECTION_CACHE_TTL);
-  }
-
-  /**
-   * Disconnect from database
-   */
-  public static function disconnect(string $databaseName = null): void
-  {
-    if (!$databaseName) {
-      $databaseName = self::detectDatabaseName();
-    }
-
-    if (Config::has("database.connections.{$databaseName}")) {
-      try {
-        DB::disconnect($databaseName);
-      } catch (\Exception $e) {
-        // Ignore
-      }
-      Config::set("database.connections.{$databaseName}", null);
-    }
-
-    self::removeFromCache($databaseName);
-  }
-
-  /**
-   * Clear all cached connections
-   */
-  public static function clearCache(): void
-  {
-    Cache::forget(self::CONNECTION_CACHE_KEY);
-  }
-
-  /**
-   * Get current school database name
-   */
-  public static function getCurrentDatabaseName(): string
-  {
-    return self::detectDatabaseName();
-  }
-
-  /**
-   * Get current school code
-   */
-  public static function getCurrentSchoolCode(): ?string
-  {
-    return self::detectSchoolCode();
-  }
 }
