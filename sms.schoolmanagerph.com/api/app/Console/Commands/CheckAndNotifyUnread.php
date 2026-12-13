@@ -13,7 +13,7 @@ class CheckAndNotifyUnread extends Command
     /**
      * The name and signature of the console command.
      */
-    protected $signature = 'notifications:check-unread';
+    protected $signature = 'notifications:check-unread {--school= : Optional specific school_code to check}';
 
     /**
      * The console command description.
@@ -27,42 +27,82 @@ class CheckAndNotifyUnread extends Command
     {
         $this->info('Checking for new unread records...');
 
-        // Get all users who have active push devices registered
-        $usersWithDevices = DB::connection('users_main')
-            ->table('push_devices')
-            ->where('is_active', true)
-            ->select('user_id', 'school_code')
-            ->distinct()
-            ->get();
+        $schoolFilter = $this->option('school');
 
-        if ($usersWithDevices->isEmpty()) {
-            $this->info('No users with active devices found. Skipping.');
+        // Build list of school codes to check without querying users_main.push_devices
+        $schoolCodes = collect();
+
+        if ($schoolFilter) {
+            $schoolCodes = collect([$schoolFilter]);
+        } else {
+            // Discover active school codes from users_main.users (distinct school_code)
+            try {
+                $schoolCodes = DB::connection('users_main')
+                    ->table('users')
+                    ->whereNotNull('school_code')
+                    ->where('school_code', '!=', '')
+                    ->distinct()
+                    ->pluck('school_code');
+            } catch (\Exception $e) {
+                Log::warning('CheckAndNotifyUnread: Could not fetch school codes from users_main.users: ' . $e->getMessage());
+            }
+
+            // Fallback to idrs_school.school_id if needed
+            if ($schoolCodes->isEmpty()) {
+                $schoolCodes = DB::connection('idrs_school')
+                    ->table('school_id')
+                    ->whereNotNull('school_code')
+                    ->where('school_code', '!=', '')
+                    ->distinct()
+                    ->pluck('school_code');
+            }
+        }
+
+        if ($schoolCodes->isEmpty()) {
+            $this->info('No schools found to check. Skipping.');
             return;
         }
 
         $totalNotificationsSent = 0;
 
-        // Group by school_code so we connect to each school DB only once
-        $grouped = $usersWithDevices->groupBy('school_code');
-
-        foreach ($grouped as $schoolCode => $users) {
+        foreach ($schoolCodes as $schoolCode) {
             if (!$schoolCode) {
                 continue;
             }
 
+            // Try to fetch friendly school name from idrs_school (non-fatal if unreachable)
+            $schoolName = 'New Message';
             try {
-                // Fetch school name
+                $normalizedCode = preg_replace('/_sd$/i', '', $schoolCode);
                 $schoolRecord = DB::connection('idrs_school')
                     ->table('school_id')
-                    ->where('school_code', $schoolCode)
+                    ->whereIn('school_code', array_unique([$schoolCode, $normalizedCode, strtoupper($schoolCode), strtoupper($normalizedCode)]))
                     ->first();
-                $schoolName = $schoolRecord ? $schoolRecord->school_name : 'New Message';
+                if ($schoolRecord && !empty($schoolRecord->school_name)) {
+                    $schoolName = $schoolRecord->school_name;
+                }
+            } catch (\Exception $e) {
+                Log::warning("CheckAndNotifyUnread: Could not fetch school_name for {$schoolCode} from idrs_school: " . $e->getMessage());
+            }
 
+            $databaseName = DatabaseManager::generateDatabaseName($schoolCode);
+
+            try {
                 // Connect to this school's database
-                $databaseName = DatabaseManager::generateDatabaseName($schoolCode);
                 $schoolDb = DatabaseManager::connect($databaseName);
 
-                foreach ($users as $userDevice) {
+                // Fetch all users with active push devices from this school's push_devices table
+                $usersWithDevices = $schoolDb->table('push_devices')
+                    ->where('is_active', true)
+                    ->select('user_id', 'school_code')
+                    ->distinct()
+                    ->get();
+
+                if ($usersWithDevices->isEmpty()) {
+                    continue;
+                }
+
+                foreach ($usersWithDevices as $userDevice) {
                     $userId = $userDevice->user_id;
 
                     // --- Check for new unread ATTENDANCE records ---
@@ -72,13 +112,11 @@ class CheckAndNotifyUnread extends Command
                     // --- Check for new unread MESSAGES ---
                     $totalNotificationsSent += $this->checkMessages($schoolDb, $userId, $schoolCode, $schoolName);
                 }
-
-                // Disconnect from school DB to free resources
-                DatabaseManager::disconnect($databaseName);
-
             } catch (\Exception $e) {
-                Log::error("CheckAndNotifyUnread: Error processing school {$schoolCode}: " . $e->getMessage());
-                $this->error("Error processing school {$schoolCode}: " . $e->getMessage());
+                Log::error("CheckAndNotifyUnread: Error processing school {$schoolCode} ({$databaseName}): " . $e->getMessage());
+                $this->error("Error processing school {$schoolCode} ({$databaseName}): " . $e->getMessage());
+            } finally {
+                DatabaseManager::disconnect($databaseName);
             }
         }
 
@@ -102,9 +140,8 @@ class CheckAndNotifyUnread extends Command
                 ->get();
 
             foreach ($unreadRecords as $record) {
-                // Check if we already notified about this record
-                $alreadyNotified = DB::connection('users_main')
-                    ->table('notification_logs')
+                // Check if we already notified about this record in the school's notification_logs
+                $alreadyNotified = $schoolDb->table('notification_logs')
                     ->where('user_id', $userId)
                     ->where('school_code', $schoolCode)
                     ->where('record_type', 'attendance')
@@ -130,7 +167,7 @@ class CheckAndNotifyUnread extends Command
                     $message .= " | Out: {$timeOut}";
                 }
 
-                // Send push notification
+                // Send push notification using this school's DB connection
                 $success = NotificationService::sendToUser(
                     $userId,
                     $title,
@@ -139,11 +176,13 @@ class CheckAndNotifyUnread extends Command
                         'type' => 'attendance',
                         'record_id' => $record->id,
                         'school_code' => $schoolCode,
-                    ]
+                    ],
+                    $schoolCode,
+                    $schoolDb
                 );
 
-                // Log it so we don't send again
-                DB::connection('users_main')->table('notification_logs')->insert([
+                // Log it in this school's notification_logs so we don't send again
+                $schoolDb->table('notification_logs')->insert([
                     'user_id' => $userId,
                     'school_code' => $schoolCode,
                     'record_type' => 'attendance',
@@ -182,9 +221,8 @@ class CheckAndNotifyUnread extends Command
                 ->get();
 
             foreach ($unreadRecords as $record) {
-                // Check if we already notified about this record
-                $alreadyNotified = DB::connection('users_main')
-                    ->table('notification_logs')
+                // Check if we already notified about this record in the school's notification_logs
+                $alreadyNotified = $schoolDb->table('notification_logs')
                     ->where('user_id', $userId)
                     ->where('school_code', $schoolCode)
                     ->where('record_type', 'message')
@@ -208,7 +246,7 @@ class CheckAndNotifyUnread extends Command
                     }
                 }
 
-                // Send push notification
+                // Send push notification using this school's DB connection
                 $success = NotificationService::sendToUser(
                     $userId,
                     $title,
@@ -217,11 +255,13 @@ class CheckAndNotifyUnread extends Command
                         'type' => 'message',
                         'record_id' => $record->id,
                         'school_code' => $schoolCode,
-                    ]
+                    ],
+                    $schoolCode,
+                    $schoolDb
                 );
 
-                // Log it so we don't send again
-                DB::connection('users_main')->table('notification_logs')->insert([
+                // Log it in this school's notification_logs so we don't send again
+                $schoolDb->table('notification_logs')->insert([
                     'user_id' => $userId,
                     'school_code' => $schoolCode,
                     'record_type' => 'message',

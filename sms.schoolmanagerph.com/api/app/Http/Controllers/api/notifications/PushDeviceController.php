@@ -2,15 +2,15 @@
 
 namespace App\Http\Controllers\api\notifications;
 
+use App\Helpers\DatabaseManager;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class PushDeviceController extends Controller
 {
     /**
-     * Register a new device for push notifications.
+     * Register a new device for push notifications in the user's school database.
      * Enforces one-to-one: only the latest device per user receives notifications.
      */
     public function registerDevice(Request $request)
@@ -19,6 +19,8 @@ class PushDeviceController extends Controller
             'player_id' => 'required|string',
             'platform' => 'nullable|string',
         ]);
+
+        $databaseName = null;
 
         try {
             $authUser = auth()->user();
@@ -33,22 +35,32 @@ class PushDeviceController extends Controller
             $userId = $authUser->user_id;
             $schoolCode = $authUser->school_code;
 
+            if (!$schoolCode) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'School code not found'
+                ], 400);
+            }
+
+            $databaseName = DatabaseManager::generateDatabaseName($schoolCode);
+            $schoolDb = DatabaseManager::connect($databaseName);
+
             // ─── STEP 1: Delete previous device records for this user ───
             // This ensures only the latest device receives push notifications (1:1 relationship).
             // NOTE: We keep notification_logs intact so already-notified messages are NOT re-sent.
-            DB::connection('users_main')->table('push_devices')
+            $schoolDb->table('push_devices')
                 ->where('user_id', $userId)
                 ->delete();
 
-            Log::info("PushDevice: Deleted previous devices for user {$userId}");
+            Log::info("PushDevice: Deleted previous devices for user {$userId} in {$databaseName}");
 
             // ─── STEP 2: Also remove any existing record tied to this player_id from previous logins ───
-            DB::connection('users_main')->table('push_devices')
+            $schoolDb->table('push_devices')
                 ->where('player_id', $request->player_id)
                 ->delete();
 
             // ─── STEP 3: Insert the current device as the active push device ───
-            DB::connection('users_main')->table('push_devices')->insert([
+            $schoolDb->table('push_devices')->insert([
                 'user_id' => $userId,
                 'school_code' => $schoolCode,
                 'player_id' => $request->player_id,
@@ -58,7 +70,7 @@ class PushDeviceController extends Controller
                 'updated_at' => now()
             ]);
 
-            Log::info("PushDevice: Registered device for user {$userId} (player_id: {$request->player_id})");
+            Log::info("PushDevice: Registered device for user {$userId} in {$databaseName} (player_id: {$request->player_id})");
 
             return response()->json([
                 'success' => true,
@@ -70,11 +82,15 @@ class PushDeviceController extends Controller
                 'success' => false,
                 'message' => 'Failed to register device: ' . $e->getMessage()
             ], 500);
+        } finally {
+            if ($databaseName) {
+                DatabaseManager::disconnect($databaseName);
+            }
         }
     }
 
     /**
-     * Unregister a device (e.g. on logout)
+     * Unregister a device (e.g. on logout) from the user's school database.
      */
     public function unregisterDevice(Request $request)
     {
@@ -82,10 +98,35 @@ class PushDeviceController extends Controller
             'player_id' => 'required|string',
         ]);
 
+        $databaseName = null;
+
         try {
-            DB::connection('users_main')->table('push_devices')
+            $authUser = auth()->user();
+
+            if (!$authUser) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'User not authenticated'
+                ], 401);
+            }
+
+            $schoolCode = $authUser->school_code;
+
+            if (!$schoolCode) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'School code not found'
+                ], 400);
+            }
+
+            $databaseName = DatabaseManager::generateDatabaseName($schoolCode);
+            $schoolDb = DatabaseManager::connect($databaseName);
+
+            $schoolDb->table('push_devices')
                 ->where('player_id', $request->player_id)
                 ->delete();
+
+            Log::info("PushDevice: Unregistered device in {$databaseName} (player_id: {$request->player_id})");
 
             return response()->json([
                 'success' => true,
@@ -97,6 +138,10 @@ class PushDeviceController extends Controller
                 'success' => false,
                 'message' => 'Failed to unregister device: ' . $e->getMessage()
             ], 500);
+        } finally {
+            if ($databaseName) {
+                DatabaseManager::disconnect($databaseName);
+            }
         }
     }
 
@@ -105,6 +150,8 @@ class PushDeviceController extends Controller
      */
     public function checkNew(Request $request)
     {
+        $databaseName = null;
+
         try {
             $authUser = auth()->user();
 
@@ -120,8 +167,8 @@ class PushDeviceController extends Controller
             }
 
             // Connect to correct school database
-            $databaseName = \App\Helpers\DatabaseManager::generateDatabaseName($schoolCode);
-            $schoolDb = \App\Helpers\DatabaseManager::connect($databaseName);
+            $databaseName = DatabaseManager::generateDatabaseName($schoolCode);
+            $schoolDb = DatabaseManager::connect($databaseName);
 
             // Get unread attendance count
             $unreadAttendance = $schoolDb->table('attendance_records')
@@ -137,8 +184,6 @@ class PushDeviceController extends Controller
                 ->where('status', 'unread')
                 ->count();
 
-            \App\Helpers\DatabaseManager::disconnect($databaseName);
-
             return response()->json([
                 'success' => true,
                 'data' => [
@@ -153,6 +198,10 @@ class PushDeviceController extends Controller
                 'success' => false,
                 'message' => 'Failed to check notifications: ' . $e->getMessage()
             ], 500);
+        } finally {
+            if ($databaseName) {
+                DatabaseManager::disconnect($databaseName);
+            }
         }
     }
 }

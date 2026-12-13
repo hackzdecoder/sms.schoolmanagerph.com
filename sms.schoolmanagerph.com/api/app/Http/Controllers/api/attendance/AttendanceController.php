@@ -253,12 +253,16 @@ class AttendanceController extends Controller
       // Attendance notifications are excluded as per requirements
       $success = true;
       /*
-      // Use the NotificationService to send push notification
+      // Use the NotificationService to send push notification (from school DB)
       $success = \App\Services\NotificationService::sendToUser(
         $request->user_id,
         $request->title,
         $request->message,
-        ['type' => 'attendance']
+        [
+          'type' => 'attendance',
+          'school_code' => $request->school_code,
+        ],
+        $request->school_code
       );
       */
 

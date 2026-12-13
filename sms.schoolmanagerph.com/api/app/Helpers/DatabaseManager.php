@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 class DatabaseManager
 {
   const ENV_DEVELOPMENT = 'dev';
+  const ENV_STAGING = 'staging';
   const ENV_PRODUCTION = 'production';
   const CONNECTION_CACHE_KEY = 'database_connections';
   const CONNECTION_CACHE_TTL = 3600;
@@ -114,14 +115,21 @@ class DatabaseManager
   public static function generateDatabaseName(string $schoolCode): string
   {
     $isDevelopment = app()->environment(self::ENV_DEVELOPMENT);
+    $isStaging = app()->environment(self::ENV_STAGING);
     $schoolCode = strtolower(trim($schoolCode));
 
     if ($isDevelopment) {
       return 'sm_' . $schoolCode . '_dev';
     }
 
+    if ($isStaging) {
+      // STAGING: Database is u141085058_{school_code}_sd (avoid double _sd if school_code already ends with _sd)
+      $normalized = preg_replace('/_sd$/', '', $schoolCode);
+      return 'u141085058_' . $normalized . '_sd';
+    }
+
     // PRODUCTION: Database is u141085058_{school_code} (NO "sm_" in database name)
-    // Example: For JRU -> u141085058_jru
+    // Example: For VISION -> u141085058_vision, ATHENEUM -> u141085058_atheneum
     return 'u141085058_' . $schoolCode;
   }
 
@@ -150,6 +158,7 @@ class DatabaseManager
   private static function getCredentials(string $databaseName): array
   {
     $isDevelopment = app()->environment(self::ENV_DEVELOPMENT);
+    $isStaging = app()->environment(self::ENV_STAGING);
     $schoolCode = self::extractSchoolCodeFromDatabaseName($databaseName);
 
     if ($isDevelopment) {
@@ -158,8 +167,30 @@ class DatabaseManager
         'host' => env('DB_HOST', '127.0.0.1'),
         'port' => env('DB_PORT', '3306'),
         'database' => $databaseName,
-        'username' => env('DB_USERS_MAIN_USERNAME', 'root'),
-        'password' => env('DB_PASSWORD_DEVELOPMENT', ''),
+        'username' => env('DB_USERS_DEV_USERNAME', env('DB_USERS_MAIN_USERNAME', 'root')),
+        'password' => env('DB_USERS_DEV_PASSWORD', env('DB_PASSWORD_DEVELOPMENT', '')),
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'prefix' => '',
+        'strict' => true,
+        'engine' => null,
+        'options' => [
+          \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
+        ],
+      ];
+    }
+
+    if ($isStaging) {
+      // STAGING: Database is u141085058_{school_code}_sd, Username is u141085058_sm_{school_code}_sd
+      $username = 'u141085058_sm_' . $schoolCode . '_sd';
+
+      return [
+        'driver' => 'mysql',
+        'host' => env('DB_HOST', '127.0.0.1'),
+        'port' => env('DB_PORT', '3306'),
+        'database' => $databaseName,
+        'username' => $username,
+        'password' => env('DB_SCHOOL_STG_PASSWORD', 'M@trix103!'),
         'charset' => 'utf8mb4',
         'collation' => 'utf8mb4_unicode_ci',
         'prefix' => '',
@@ -181,7 +212,7 @@ class DatabaseManager
       'port' => env('DB_PORT', '3306'),
       'database' => $databaseName, // This is u141085058_jru
       'username' => $username,     // This is u141085058_sm_jru
-      'password' => 'M@trix103!',  // Hardcoded production password
+      'password' => env('DB_SCHOOL_PASSWORD', 'M@trix103!'),
       'charset' => 'utf8mb4',
       'collation' => 'utf8mb4_unicode_ci',
       'prefix' => '',
@@ -204,8 +235,8 @@ class DatabaseManager
     // Remove sm_ prefix if exists (for development)
     $schoolCode = preg_replace('/^sm_/', '', $schoolCode);
 
-    // Remove _dev suffix if exists
-    $schoolCode = preg_replace('/_dev$/', '', $schoolCode);
+    // Remove _dev or _sd suffix if exists
+    $schoolCode = preg_replace('/_(dev|sd)$/', '', $schoolCode);
 
     return $schoolCode ?: $databaseName;
   }

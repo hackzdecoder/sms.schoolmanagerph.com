@@ -284,12 +284,16 @@ class MessagesController extends Controller
     ]);
 
     try {
-      // Use the NotificationService to send push notification
+      // Use the NotificationService to send push notification (from school DB)
       $success = \App\Services\NotificationService::sendToUser(
         $request->user_id,
         $request->title,
         $request->message,
-        ['type' => 'message']
+        [
+          'type' => 'message',
+          'school_code' => $request->school_code,
+        ],
+        $request->school_code
       );
 
       return response()->json([

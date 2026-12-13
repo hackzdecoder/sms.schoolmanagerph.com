@@ -8,6 +8,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -261,11 +262,25 @@ class AuthenticationController extends Controller
     $userModelInstance->tokens()->delete();
     $authToken = $userModelInstance->createToken('auth_token')->plainTextToken;
 
-    // Delete previous push devices upon login so only the latest device receives notifications
+    // Delete previous push devices in the user's school database upon login
     // NOTE: We keep notification_logs intact so already-notified messages are NOT re-sent.
-    DB::connection('users_main')->table('push_devices')
-      ->where('user_id', $userRecord->user_id)
-      ->delete();
+    $schoolCodeForPush = $detectedSchoolCode ?: ($userRecord->school_code ?? null);
+    if ($schoolCodeForPush && $userRecord->user_id) {
+      $schoolDbName = null;
+      try {
+        $schoolDbName = DatabaseManager::generateDatabaseName($schoolCodeForPush);
+        $schoolDb = DatabaseManager::connect($schoolDbName);
+        $schoolDb->table('push_devices')
+          ->where('user_id', $userRecord->user_id)
+          ->delete();
+      } catch (\Exception $e) {
+        Log::error("Login: Failed to clear push_devices in {$schoolDbName} for user {$userRecord->user_id}: " . $e->getMessage());
+      } finally {
+        if ($schoolDbName) {
+          DatabaseManager::disconnect($schoolDbName);
+        }
+      }
+    }
 
     $currentTimestamp = Carbon::now();
     DB::connection('users_main')
@@ -632,11 +647,22 @@ class AuthenticationController extends Controller
   {
     $user = $request->user();
 
-    // Delete all push devices for this user on logout so they stop receiving notifications
-    if ($user && $user->user_id) {
-      DB::connection('users_main')->table('push_devices')
-        ->where('user_id', $user->user_id)
-        ->delete();
+    // Delete all push devices for this user in their school database on logout
+    if ($user && $user->user_id && $user->school_code) {
+      $schoolDbName = null;
+      try {
+        $schoolDbName = DatabaseManager::generateDatabaseName($user->school_code);
+        $schoolDb = DatabaseManager::connect($schoolDbName);
+        $schoolDb->table('push_devices')
+          ->where('user_id', $user->user_id)
+          ->delete();
+      } catch (\Exception $e) {
+        Log::error("Logout: Failed to clear push_devices in {$schoolDbName} for user {$user->user_id}: " . $e->getMessage());
+      } finally {
+        if ($schoolDbName) {
+          DatabaseManager::disconnect($schoolDbName);
+        }
+      }
     }
 
     $user->currentAccessToken()->delete();
