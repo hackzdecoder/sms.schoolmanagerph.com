@@ -10,8 +10,8 @@ return [
         // ====================================================
         'users_main' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '3306'),
+            'host' => env('DB_HOST'),
+            'port' => env('DB_PORT'),
             'database' => env('APP_ENV') === 'dev'
                 ? env('DB_USERS_DEV_DATABASE')
                 : env('DB_USERS_STG_DATABASE'),
@@ -36,8 +36,8 @@ return [
         // ====================================================
         'idrs_school' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '3306'),
+            'host' => env('DB_HOST'),
+            'port' => env('DB_PORT'),
             'database' => env('APP_ENV') === 'dev'
                 ? env('DB_IDRS_DEV_DATABASE')
                 : env('DB_IDRS_STG_DATABASE'),
@@ -62,8 +62,8 @@ return [
         // ====================================================
         'trademarks' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '3306'),
+            'host' => env('DB_HOST'),
+            'port' => env('DB_PORT'),
             'database' => env('APP_ENV') === 'dev'
                 ? env('DB_TRADEMARKS_DEV_DATABASE')
                 : env('DB_TRADEMARKS_STG_DATABASE'),
