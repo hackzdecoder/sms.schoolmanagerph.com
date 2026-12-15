@@ -1,3 +1,4 @@
+
 <?php
 
 return [
@@ -14,13 +15,19 @@ return [
             'port' => env('DB_PORT'),
             'database' => env('APP_ENV') === 'dev'
                 ? env('DB_USERS_DEV_DATABASE')
-                : env('DB_USERS_STG_DATABASE'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_USERS_STG_DATABASE')
+                    : env('DB_USERS_PROD_DATABASE')),
             'username' => env('APP_ENV') === 'dev'
                 ? env('DB_USERS_DEV_USERNAME')
-                : env('DB_USERS_STG_USERNAME'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_USERS_STG_USERNAME')
+                    : env('DB_USERS_PROD_USERNAME')),
             'password' => env('APP_ENV') === 'dev'
                 ? env('DB_USERS_DEV_PASSWORD')
-                : env('DB_USERS_STG_PASSWORD'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_USERS_STG_PASSWORD')
+                    : env('DB_USERS_PROD_PASSWORD')),
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
             'prefix' => '',
@@ -40,13 +47,19 @@ return [
             'port' => env('DB_PORT'),
             'database' => env('APP_ENV') === 'dev'
                 ? env('DB_IDRS_DEV_DATABASE')
-                : env('DB_IDRS_STG_DATABASE'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_IDRS_STG_DATABASE')
+                    : env('DB_IDRS_PROD_DATABASE')),
             'username' => env('APP_ENV') === 'dev'
                 ? env('DB_IDRS_DEV_USERNAME')
-                : env('DB_IDRS_STG_USERNAME'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_IDRS_STG_USERNAME')
+                    : env('DB_IDRS_PROD_USERNAME')),
             'password' => env('APP_ENV') === 'dev'
                 ? env('DB_IDRS_DEV_PASSWORD')
-                : env('DB_IDRS_STG_PASSWORD'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_IDRS_STG_PASSWORD')
+                    : env('DB_IDRS_PROD_PASSWORD')),
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
             'prefix' => '',
@@ -66,13 +79,19 @@ return [
             'port' => env('DB_PORT'),
             'database' => env('APP_ENV') === 'dev'
                 ? env('DB_TRADEMARKS_DEV_DATABASE')
-                : env('DB_TRADEMARKS_STG_DATABASE'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_TRADEMARKS_DATABASE')
+                    : env('DB_TRADEMARKS_PROD_DATABASE')),
             'username' => env('APP_ENV') === 'dev'
                 ? env('DB_TRADEMARKS_DEV_USERNAME')
-                : env('DB_TRADEMARKS_STG_USERNAME'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_TRADEMARKS_USERNAME')
+                    : env('DB_TRADEMARKS_PROD_USERNAME')),
             'password' => env('APP_ENV') === 'dev'
                 ? env('DB_TRADEMARKS_DEV_PASSWORD')
-                : env('DB_TRADEMARKS_STG_PASSWORD'),
+                : (env('APP_ENV') === 'staging'
+                    ? env('DB_TRADEMARKS_PASSWORD')
+                    : env('DB_TRADEMARKS_PROD_PASSWORD')),
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
             'prefix' => '',
