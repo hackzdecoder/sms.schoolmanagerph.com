@@ -228,7 +228,10 @@ class DatabaseManager
             );
         }
 
-        if (empty($password)) {
+        if (
+            $environment !== self::ENV_DEVELOPMENT &&
+            ($password === null || $password === '')
+        ) {
             throw new \Exception(
                 'School database password is not configured.'
             );
