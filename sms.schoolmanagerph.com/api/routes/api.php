@@ -13,6 +13,8 @@ use App\Http\Controllers\api\messages\MessagesController;
 use App\Http\Controllers\api\auth\OtpController;
 use App\Http\Controllers\api\notifications\PushDeviceController;
 use App\Http\Controllers\api\school\SchoolController;
+use App\Http\Controllers\api\account_ledger\AccountBalanceDashboardController;
+use App\Http\Controllers\api\account_ledger\AccountLedgerController;
 
 /*
 |--------------------------------------------------------------------------
@@ -97,5 +99,20 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/register-device', [PushDeviceController::class, 'registerDevice']);
     Route::delete('/unregister-device', [PushDeviceController::class, 'unregisterDevice']);
     Route::get('/check-new', [PushDeviceController::class, 'checkNew']);
+  });
+
+  // ============================================================
+  // ACCOUNT LEDGER ROUTES
+  // ============================================================
+  Route::prefix('account-ledger')->group(function () {
+    Route::get('/test-public', function () {
+        return ['message' => 'Public route works!'];
+    });  
+    Route::get('/', [AccountBalanceDashboardController::class, 'index']);
+    Route::get('/summary', [AccountBalanceDashboardController::class, 'summary']);
+    Route::get('/details', [AccountLedgerController::class, 'details']);
+    Route::get('/semesters', [AccountLedgerController::class, 'semesters']);
+    Route::get('/transactions', [AccountLedgerController::class, 'transactions']);
+    Route::get('/payment-history', [AccountLedgerController::class, 'paymentHistory']);
   });
 });

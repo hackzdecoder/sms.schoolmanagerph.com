@@ -1,4 +1,3 @@
-
 <?php
 
 return [
@@ -11,30 +10,38 @@ return [
         // ====================================================
         'users_main' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST'),
-            'port' => env('DB_PORT'),
-            'database' => env('APP_ENV') === 'dev'
-                ? env('DB_USERS_DEV_DATABASE')
-                : (env('APP_ENV') === 'staging'
-                    ? env('DB_USERS_STG_DATABASE')
-                    : env('DB_USERS_PROD_DATABASE')),
-            'username' => env('APP_ENV') === 'dev'
-                ? env('DB_USERS_DEV_USERNAME')
-                : (env('APP_ENV') === 'staging'
-                    ? env('DB_USERS_STG_USERNAME')
-                    : env('DB_USERS_PROD_USERNAME')),
-            'password' => env('APP_ENV') === 'dev'
-                ? env('DB_USERS_DEV_PASSWORD')
-                : (env('APP_ENV') === 'staging'
-                    ? env('DB_USERS_STG_PASSWORD')
-                    : env('DB_USERS_PROD_PASSWORD')),
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '3306'),
+
+            'database' => match (env('APP_ENV')) {
+                'dev' => env('DB_USERS_DEV_DATABASE'),
+                'staging' => env('DB_USERS_STG_DATABASE'),
+                'production' => env('DB_USERS_PROD_DATABASE'),
+                default => env('DB_USERS_DEV_DATABASE'),
+            },
+
+            'username' => match (env('APP_ENV')) {
+                'dev' => env('DB_USERS_DEV_USERNAME'),
+                'staging' => env('DB_USERS_STG_USERNAME'),
+                'production' => env('DB_USERS_PROD_USERNAME'),
+                default => env('DB_USERS_DEV_USERNAME'),
+            },
+
+            'password' => match (env('APP_ENV')) {
+                'dev' => env('DB_USERS_DEV_PASSWORD'),
+                'staging' => env('DB_USERS_STG_PASSWORD'),
+                'production' => env('DB_USERS_PROD_PASSWORD'),
+                default => env('DB_USERS_DEV_PASSWORD'),
+            },
+
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
             'prefix' => '',
             'strict' => true,
             'engine' => null,
             'options' => [
-                \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
+                \PDO::MYSQL_ATTR_INIT_COMMAND =>
+                    'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
             ],
         ],
 
@@ -43,30 +50,38 @@ return [
         // ====================================================
         'idrs_school' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST'),
-            'port' => env('DB_PORT'),
-            'database' => env('APP_ENV') === 'dev'
-                ? env('DB_IDRS_DEV_DATABASE')
-                : (env('APP_ENV') === 'staging'
-                    ? env('DB_IDRS_STG_DATABASE')
-                    : env('DB_IDRS_PROD_DATABASE')),
-            'username' => env('APP_ENV') === 'dev'
-                ? env('DB_IDRS_DEV_USERNAME')
-                : (env('APP_ENV') === 'staging'
-                    ? env('DB_IDRS_STG_USERNAME')
-                    : env('DB_IDRS_PROD_USERNAME')),
-            'password' => env('APP_ENV') === 'dev'
-                ? env('DB_IDRS_DEV_PASSWORD')
-                : (env('APP_ENV') === 'staging'
-                    ? env('DB_IDRS_STG_PASSWORD')
-                    : env('DB_IDRS_PROD_PASSWORD')),
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '3306'),
+
+            'database' => match (env('APP_ENV')) {
+                'dev' => env('DB_IDRS_DEV_DATABASE'),
+                'staging' => env('DB_IDRS_STG_DATABASE'),
+                'production' => env('DB_IDRS_PROD_DATABASE'),
+                default => env('DB_IDRS_DEV_DATABASE'),
+            },
+
+            'username' => match (env('APP_ENV')) {
+                'dev' => env('DB_IDRS_DEV_USERNAME'),
+                'staging' => env('DB_IDRS_STG_USERNAME'),
+                'production' => env('DB_IDRS_PROD_USERNAME'),
+                default => env('DB_IDRS_DEV_USERNAME'),
+            },
+
+            'password' => match (env('APP_ENV')) {
+                'dev' => env('DB_IDRS_DEV_PASSWORD'),
+                'staging' => env('DB_IDRS_STG_PASSWORD'),
+                'production' => env('DB_IDRS_PROD_PASSWORD'),
+                default => env('DB_IDRS_DEV_PASSWORD'),
+            },
+
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
             'prefix' => '',
             'strict' => true,
             'engine' => null,
             'options' => [
-                \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
+                \PDO::MYSQL_ATTR_INIT_COMMAND =>
+                    'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
             ],
         ],
 
@@ -75,24 +90,38 @@ return [
         // ====================================================
         'trademarks' => [
             'driver' => 'mysql',
-            'host' => env('DB_HOST'),
-            'port' => env('DB_PORT'),
-            'database' => env('APP_ENV') === 'dev'
-                ? env('DB_TRADEMARKS_DEV_DATABASE')
-                : env('DB_TRADEMARKS_DATABASE'),
-            'username' => env('APP_ENV') === 'dev'
-                ? env('DB_TRADEMARKS_DEV_USERNAME')
-                : env('DB_TRADEMARKS_USERNAME'),
-            'password' => env('APP_ENV') === 'dev'
-                ? env('DB_TRADEMARKS_DEV_PASSWORD')
-                : env('DB_TRADEMARKS_PASSWORD'),
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '3306'),
+
+            'database' => match (env('APP_ENV')) {
+                'dev' => env('DB_TRADEMARKS_DEV_DATABASE'),
+                'staging' => env('DB_TRADEMARKS_STG_DATABASE'),
+                'production' => env('DB_TRADEMARKS_PROD_DATABASE'),
+                default => env('DB_TRADEMARKS_DEV_DATABASE'),
+            },
+
+            'username' => match (env('APP_ENV')) {
+                'dev' => env('DB_TRADEMARKS_DEV_USERNAME'),
+                'staging' => env('DB_TRADEMARKS_STG_USERNAME'),
+                'production' => env('DB_TRADEMARKS_PROD_USERNAME'),
+                default => env('DB_TRADEMARKS_DEV_USERNAME'),
+            },
+
+            'password' => match (env('APP_ENV')) {
+                'dev' => env('DB_TRADEMARKS_DEV_PASSWORD'),
+                'staging' => env('DB_TRADEMARKS_STG_PASSWORD'),
+                'production' => env('DB_TRADEMARKS_PROD_PASSWORD'),
+                default => env('DB_TRADEMARKS_DEV_PASSWORD'),
+            },
+
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_unicode_ci',
             'prefix' => '',
             'strict' => true,
             'engine' => null,
             'options' => [
-                \PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
+                \PDO::MYSQL_ATTR_INIT_COMMAND =>
+                    'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
             ],
         ],
     ],
