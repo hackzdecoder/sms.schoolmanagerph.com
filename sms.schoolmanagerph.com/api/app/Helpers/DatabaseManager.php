@@ -215,9 +215,11 @@ class DatabaseManager
             $password = $mainConnection['password'];
 
         } elseif ($environment === self::ENV_PRODUCTION) {
-
             // Production credentials are not configured in the
             // supplied database.php / .env.
+            $username = 'u141085058_sm_' . $schoolCode;
+            $password = $mainConnection['password'];
+
             throw new \Exception(
                 'Production school database credentials are not configured.'
             );
