@@ -182,11 +182,11 @@ class DatabaseManager
         }
     }
 
+    
     /**
      * Get credentials for dynamic school database connections.
      *
-     * Uses the existing users_main configuration for host,
-     * port, password, charset, and connection options.
+     * Uses the users_main connection for host, port and password.
      */
     private static function getCredentials(string $databaseName): array
     {
@@ -215,14 +215,9 @@ class DatabaseManager
             $password = $mainConnection['password'];
 
         } elseif ($environment === self::ENV_PRODUCTION) {
-            // Production credentials are not configured in the
-            // supplied database.php / .env.
+
             $username = 'u141085058_sm_' . $schoolCode;
             $password = $mainConnection['password'];
-
-            throw new \Exception(
-                'Production school database credentials are not configured.'
-            );
 
         } else {
             throw new \Exception(
@@ -254,6 +249,7 @@ class DatabaseManager
             'options' => $mainConnection['options'] ?? [],
         ];
     }
+
 
     /**
      * Extract school code from database name.
